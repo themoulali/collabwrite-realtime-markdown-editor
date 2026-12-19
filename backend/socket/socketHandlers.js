@@ -1,54 +1,312 @@
+import mongoose from "mongoose";
+import { ChangeSet, Text } from "@codemirror/state";
+import { rebaseUpdates } from "@codemirror/collab";
+import Document from "../models/Document.js";
+import DocumentUpdate from "../models/DocumentUpdate.js";
+
+function deserializeUpdates(updates = []) {
+    return updates.map((update) => ({
+        changes: ChangeSet.fromJSON(update.changes),
+        clientID: update.clientID,
+    }));
+}
 
 function registerSocketHandlers(io) {
+    const documentSyncLocks = new Map();
+    function runDocumentSyncQueue(documentId, task) {
+        const previous =
+            documentSyncLocks.get(documentId) || Promise.resolve();
+
+        const current = previous
+            .catch(() => { })
+            .then(task);
+
+        documentSyncLocks.set(documentId, current);
+
+        return current.finally(() => {
+            if (documentSyncLocks.get(documentId) === current) {
+                documentSyncLocks.delete(documentId);
+            }
+        });
+    }
     io.on("connection", (socket) => {
         console.log(`User connected: ${socket.id}`);
 
-        // Join a document room
-        socket.on("join-document", (documentId) => {
-            if (typeof documentId !== "string" || !documentId.trim()) {
-                return;
+        // Join a document room after verifying access permissions
+        socket.on("join-document", async (documentId, callback) => {
+            try {
+                if (
+                    typeof documentId !== "string" ||
+                    !mongoose.Types.ObjectId.isValid(documentId)
+                ) {
+                    return callback?.({
+                        success: false,
+                        message: "Invalid document ID",
+                    });
+                }
+
+                const document = await Document.findById(documentId);
+
+                if (!document) {
+                    return callback?.({
+                        success: false,
+                        message: "Document not found",
+                    });
+                }
+
+                const isOwner = document.owner.equals(socket.user._id);
+
+                const collaborator = document.collaborators.find(
+                    (item) => item.user.equals(socket.user._id)
+                );
+
+                if (!isOwner && !collaborator) {
+                    return callback?.({
+                        success: false,
+                        message: "You do not have access to this document",
+                    });
+                }
+
+                const room = `document:${documentId}`;
+
+                await socket.join(room);
+
+                const role = isOwner ? "owner" : collaborator.role;
+
+                console.log(
+                    `Socket ${socket.id} joined authorized room ${room} as ${role}`
+                );
+
+                callback?.({
+                    success: true,
+                    message: "Joined document successfully",
+                    documentId: document._id.toString(),
+                    content: document.content ?? "",
+                    version: document.version ?? 0,
+                    role,
+                });
+
+            } catch (error) {
+                console.error("Join document error:", error.message);
+
+                callback?.({
+                    success: false,
+                    message: "Unable to join document",
+                });
             }
-
-            const room = `document:${documentId}`;
-
-            socket.join(room);
-
-            console.log(
-                `Socket ${socket.id} joined room ${room}`
-            );
         });
 
         // Leave a document room
         socket.on("leave-document", (documentId) => {
-            if (typeof documentId !== "string" || !documentId.trim()) {
-                return;
-            }
-
-            const room = `document:${documentId}`;
-
-            socket.leave(room);
-
-            console.log(
-                `Socket ${socket.id} left room ${room}`
-            );
-        });
-
-        // Broadcast document changes to other users
-        socket.on("document-change", ({ documentId, content } = {}) => {
             if (
                 typeof documentId !== "string" ||
-                !documentId.trim() ||
-                typeof content !== "string"
+                !mongoose.Types.ObjectId.isValid(documentId)
             ) {
                 return;
             }
 
             const room = `document:${documentId}`;
 
-            socket.to(room).emit("document-update", {
-                documentId,
-                content,
-            });
+            // Leave only rooms this socket has already joined
+            if (socket.rooms.has(room)) {
+                socket.leave(room);
+
+                console.log(
+                    `Socket ${socket.id} left room ${room}`
+                );
+            }
+        });
+        
+        // Allow only document owners and editors to submit changes
+        socket.on("document-change", async (data = {}, callback) => {
+            try {
+                const { documentId, baseVersion, updates } = data;
+
+                // Validate incoming data
+                if (
+                    typeof documentId !== "string" ||
+                    !mongoose.Types.ObjectId.isValid(documentId) ||
+                    !Number.isInteger(baseVersion) ||
+                    baseVersion < 0 ||
+                    !Array.isArray(updates) ||
+                    updates.length === 0 ||
+                    updates.length > 100
+                ) {
+                    return callback?.({
+                        success: false,
+                        message: "Invalid document update data",
+                    });
+                }
+
+                const room = `document:${documentId}`;
+
+                if (!socket.rooms.has(room)) {
+                    return callback?.({
+                        success: false,
+                        message: "You must join this document first",
+                    });
+                }
+
+                // Serialize updates for this document
+                const result = await runDocumentSyncQueue(
+                    documentId,
+                    async () => {
+                        const document = await Document.findById(documentId);
+
+                        if (!document) {
+                            throw new Error("Document not found");
+                        }
+
+                        const isOwner = document.owner.equals(socket.user._id);
+
+                        const collaborator = document.collaborators.find(
+                            (item) => item.user.equals(socket.user._id)
+                        );
+
+                        const canEdit =
+                            isOwner || collaborator?.role === "editor";
+
+                        if (!canEdit) {
+                            throw new Error("You have viewer-only access");
+                        }
+
+                        if (baseVersion > document.version) {
+                            throw new Error("Invalid future document version");
+                        }
+
+                        // Deserialize incoming CodeMirror updates
+                        const incomingUpdates = deserializeUpdates(updates);
+
+                        for (const update of incomingUpdates) {
+                            if (
+                                typeof update.clientID !== "string" ||
+                                update.clientID.length === 0 ||
+                                update.clientID.length > 128
+                            ) {
+                                throw new Error("Invalid client ID");
+                            }
+                        }
+
+                        // Retrieve updates accepted since the client's base version
+                        const acceptedHistory = await DocumentUpdate.find({
+                            document: document._id,
+                            version: {
+                                $gt: baseVersion,
+                                $lte: document.version,
+                            },
+                        }).sort({ version: 1 });
+
+                        const expectedHistoryCount =
+                            document.version - baseVersion;
+
+                        if (acceptedHistory.length !== expectedHistoryCount) {
+                            throw new Error(
+                                "Update history unavailable. Please resynchronize."
+                            );
+                        }
+
+                        const changesSinceBase = acceptedHistory.map((item) => ({
+                            changes: ChangeSet.fromJSON(item.changes),
+                            clientID: item.clientID,
+                        }));
+
+                        // Rebase incoming updates over changes already accepted
+                        const rebasedUpdates = rebaseUpdates(
+                            incomingUpdates,
+                            changesSinceBase
+                        );
+
+                        // Apply rebased changes to the current document
+                        let updatedText = Text.of(
+                            document.content.split("\n")
+                        );
+
+                        const acceptedUpdates = [];
+
+                        let nextVersion = document.version;
+
+                        for (const update of rebasedUpdates) {
+                            if (update.changes.length !== updatedText.length) {
+                                throw new Error("Document synchronization conflict");
+                            }
+
+                            if (update.changes.length !== updatedText.length) {
+                                throw new Error(
+                                    "Document synchronization conflict"
+                                );
+                            }
+
+                            updatedText = update.changes.apply(updatedText);
+                            nextVersion += 1;
+
+                            acceptedUpdates.push({
+                                document: document._id,
+                                version: nextVersion,
+                                clientID: update.clientID,
+                                changes: update.changes.toJSON(),
+                            });
+                        }
+
+                        // Persist the document and its update history atomically
+                        const session = await mongoose.startSession();
+
+                        try {
+                            await session.withTransaction(async () => {
+                                const latestDocument =
+                                    await Document.findById(documentId).session(
+                                        session
+                                    );
+
+                                if (
+                                    !latestDocument ||
+                                    latestDocument.version !== document.version
+                                ) {
+                                    throw new Error(
+                                        "Document changed. Please retry synchronization."
+                                    );
+                                }
+
+                                await DocumentUpdate.insertMany(
+                                    acceptedUpdates,
+                                    { session }
+                                );
+
+                                latestDocument.content = updatedText.toString();
+                                latestDocument.version = nextVersion;
+
+                                await latestDocument.save({ session });
+                            });
+                        } finally {
+                            await session.endSession();
+                        }
+
+                        return {
+                            documentId,
+                            version: nextVersion,
+                            updates: rebasedUpdates.map((update) => ({
+                                changes: update.changes.toJSON(),
+                                clientID: update.clientID,
+                            })),
+                        };
+                    }
+                );
+
+                // Broadcast accepted incremental changes to every document client
+                io.to(room).emit("document-update", result);
+
+                callback?.({
+                    success: true,
+                    message: "Incremental updates synchronized successfully",
+                    version: result.version,
+                });
+            } catch (error) {
+                console.error("Document change error:", error.message);
+
+                callback?.({
+                    success: false,
+                    message: error.message || "Unable to process document updates",
+                });
+            }
         });
 
         socket.on("disconnect", () => {

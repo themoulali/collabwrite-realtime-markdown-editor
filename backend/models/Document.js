@@ -36,6 +36,12 @@ const documentSchema = new mongoose.Schema(
             default: ""
         },
 
+        version: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+
         owner: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",

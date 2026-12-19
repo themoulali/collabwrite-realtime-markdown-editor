@@ -2,10 +2,12 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+import jwt from "jsonwebtoken";
 import { createServer } from "http";
 import { Server } from "socket.io";
 
 import connectDB from "./config/db.js";
+import User from "./models/User.js";
 import authRoutes from "./routes/authRoutes.js";
 import documentRoutes from "./routes/documentRoutes.js";
 import registerSocketHandlers from "./socket/socketHandlers.js";
@@ -44,6 +46,34 @@ const io = new Server(httpServer, {
         origin: CLIENT_URL,
         methods: ["GET", "POST"],
     },
+});
+
+// Authenticate Socket.IO connections using JWT
+io.use(async (socket, next) => {
+    try {
+        const token = socket.handshake.auth?.token;
+
+        if (!token) {
+            return next(new Error("Authentication required"));
+        }
+
+        const decoded = jwt.verify(
+            token,
+            process.env.JWT_SECRET
+        );
+
+        const user = await User.findById(decoded.id);
+
+        if (!user) {
+            return next(new Error("User no longer exists"));
+        }
+
+        socket.user = user;
+
+        next();
+    } catch (error) {
+        next(new Error("Invalid or expired authentication token"));
+    }
 });
 
 // Register Socket.IO event handlers
