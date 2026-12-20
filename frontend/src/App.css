@@ -98,3 +98,68 @@
     font-weight: 600;
     cursor: pointer;
 }
+/* Active Collaborators */
+.presence-container {
+    margin-top: 12px;
+}
+
+.presence-container h3 {
+    font-size: 14px;
+    margin-bottom: 10px;
+}
+
+.presence-list {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.presence-user {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 20px;
+    background: #f0f4f8;
+    font-size: 13px;
+}
+
+.presence-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #2563eb;
+    color: white;
+    font-weight: 600;
+}
+
+.presence-role {
+    color: #64748b;
+    font-size: 11px;
+    text-transform: capitalize;
+}
+/* Remote collaborator cursors */
+.remote-cursor {
+    position: relative;
+    display: inline-block;
+    height: 1.2em;
+    vertical-align: text-bottom;
+    z-index: 5;
+}
+
+.remote-cursor-label {
+    position: absolute;
+    bottom: 100%;
+    left: -2px;
+    padding: 2px 6px;
+    border-radius: 4px 4px 4px 0;
+    color: white;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+}

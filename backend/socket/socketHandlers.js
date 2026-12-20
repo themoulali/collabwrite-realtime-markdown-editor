@@ -12,6 +12,65 @@ function deserializeUpdates(updates = []) {
 }
 
 function registerSocketHandlers(io) {
+    // Track active users and their connections per document
+    const documentPresence = new Map();
+
+    function addUserToPresence(documentId, socket, role) {
+        if (!documentPresence.has(documentId)) {
+            documentPresence.set(documentId, new Map());
+        }
+
+        const users = documentPresence.get(documentId);
+        const userId = socket.user._id.toString();
+
+        if (!users.has(userId)) {
+            users.set(userId, {
+                userId,
+                name: socket.user.name,
+                role,
+                socketIds: new Set(),
+            });
+        }
+
+        const user = users.get(userId);
+        user.socketIds.add(socket.id);
+
+        return {
+            userId: user.userId,
+            name: user.name,
+            role: user.role,
+        };
+    }
+
+    function removeUserFromPresence(documentId, socketId) {
+        const users = documentPresence.get(documentId);
+
+        if (!users) return null;
+
+        for (const [userId, user] of users.entries()) {
+            if (user.socketIds.has(socketId)) {
+                user.socketIds.delete(socketId);
+
+                if (user.socketIds.size === 0) {
+                    users.delete(userId);
+
+                    if (users.size === 0) {
+                        documentPresence.delete(documentId);
+                    }
+
+                    return {
+                        userId: user.userId,
+                        name: user.name,
+                        role: user.role,
+                    };
+                }
+
+                return null;
+            }
+        }
+
+        return null;
+    }
     const documentSyncLocks = new Map();
     function runDocumentSyncQueue(documentId, task) {
         const previous =
@@ -69,9 +128,33 @@ function registerSocketHandlers(io) {
 
                 const room = `document:${documentId}`;
 
+                const role = isOwner ? "owner" : collaborator.role;
+
                 await socket.join(room);
 
-                const role = isOwner ? "owner" : collaborator.role;
+                const users = documentPresence.get(documentId);
+                const userId = socket.user._id.toString();
+                const isNewUser = !users?.has(userId);
+
+                const currentUser = addUserToPresence(
+                    documentId,
+                    socket,
+                    role
+                );
+
+                const activeUsers = Array.from(
+                    documentPresence.get(documentId).values()
+                ).map(({ userId, name, role }) => ({
+                    userId,
+                    name,
+                    role,
+                }));
+
+                socket.emit("active-users", activeUsers);
+
+                if (isNewUser) {
+                    socket.to(room).emit("user-joined", currentUser);
+                }
 
                 console.log(
                     `Socket ${socket.id} joined authorized room ${room} as ${role}`
@@ -110,6 +193,15 @@ function registerSocketHandlers(io) {
             // Leave only rooms this socket has already joined
             if (socket.rooms.has(room)) {
                 socket.leave(room);
+
+                const removedUser = removeUserFromPresence(
+                    documentId,
+                    socket.id
+                );
+
+                if (removedUser) {
+                    socket.to(room).emit("user-left", removedUser);
+                }
 
                 console.log(
                     `Socket ${socket.id} left room ${room}`
@@ -309,7 +401,56 @@ function registerSocketHandlers(io) {
             }
         });
 
-        socket.on("disconnect", () => {
+        // Broadcast live cursor and selection positions
+        socket.on("cursor-update", (data = {}) => {
+            const { documentId, anchor, head } = data;
+
+            if (
+                typeof documentId !== "string" ||
+                !mongoose.Types.ObjectId.isValid(documentId) ||
+                !Number.isInteger(anchor) ||
+                !Number.isInteger(head) ||
+                anchor < 0 ||
+                head < 0 ||
+                anchor > 1000000 ||
+                head > 1000000
+            ) {
+                return;
+            }
+
+            const room = `document:${documentId}`;
+
+            if (!socket.rooms.has(room)) {
+                return;
+            }
+
+            socket.to(room).emit("remote-cursor-update", {
+                documentId,
+                userId: socket.user._id.toString(),
+                name: socket.user.name,
+                anchor,
+                head,
+            });
+        });
+
+        socket.on("disconnecting", () => {
+            for (const room of socket.rooms) {
+                if (!room.startsWith("document:")) {
+                    continue;
+                }
+
+                const documentId = room.replace("document:", "");
+
+                const removedUser = removeUserFromPresence(
+                    documentId,
+                    socket.id
+                );
+
+                if (removedUser) {
+                    socket.to(room).emit("user-left", removedUser);
+                }
+            }
+
             console.log(`User disconnected: ${socket.id}`);
         });
     });

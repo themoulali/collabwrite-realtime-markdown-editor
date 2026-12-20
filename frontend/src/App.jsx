@@ -10,6 +10,10 @@ import { ChangeSet, Compartment } from "@codemirror/state";
 import Auth from "./components/Auth";
 import MarkdownEditor from "./components/MarkdownEditor";
 import MarkdownPreview from "./components/MarkdownPreview";
+import {
+    remoteCursorField,
+    setRemoteCursors as setRemoteCursorsEffect,
+} from "./extensions/remoteCursors";
 import socket, {
     connectSocket,
     disconnectSocket,
@@ -22,6 +26,8 @@ function App() {
     const [token, setToken] = useState(null);
     const [user, setUser] = useState(null);
     const [socketStatus, setSocketStatus] = useState("Disconnected");
+    const [activeUsers, setActiveUsers] = useState([]);
+    const [remoteCursors, setRemoteCursors] = useState([]);
 
     const [content, setContent] = useState("");
     const [documentVersion, setDocumentVersion] = useState(0);
@@ -49,6 +55,14 @@ function App() {
         [clientID, collaborationCompartment, documentVersion]
     );
 
+    const editorExtensions = useMemo(
+        () => [
+            collaborationExtension,
+            remoteCursorField,
+        ],
+        [collaborationExtension]
+    );
+
     const handleAuthenticated = (authToken, authUser) => {
         setToken(authToken);
         setUser(authUser);
@@ -64,6 +78,8 @@ function App() {
         setToken(null);
         setUser(null);
         setSocketStatus("Disconnected");
+        setActiveUsers([]);
+        setRemoteCursors([]);
     };
 
     const applyRemoteUpdates = (view, updates, version) => {
@@ -150,6 +166,16 @@ function App() {
             setContent(viewUpdate.state.doc.toString());
             flushPendingUpdates();
         }
+
+        if (viewUpdate.selectionSet && socket.connected) {
+            const selection = viewUpdate.state.selection.main;
+
+            socket.emit("cursor-update", {
+                documentId: DOCUMENT_ID,
+                anchor: selection.anchor,
+                head: selection.head,
+            });
+        }
     };
 
     useEffect(() => {
@@ -230,10 +256,54 @@ function App() {
             applyRemoteUpdates(view, updates, version);
         };
 
+        const handleActiveUsers = (users) => {
+            setActiveUsers(Array.isArray(users) ? users : []);
+        };
+
+        const handleUserJoined = (newUser) => {
+            setActiveUsers((previousUsers) => {
+                const alreadyExists = previousUsers.some(
+                    (item) => item.userId === newUser.userId
+                );
+
+                return alreadyExists
+                    ? previousUsers
+                    : [...previousUsers, newUser];
+            });
+        };
+
+        const handleUserLeft = (removedUser) => {
+            setActiveUsers((previousUsers) =>
+                previousUsers.filter(
+                    (item) => item.userId !== removedUser.userId
+                )
+            );
+
+            setRemoteCursors((previousCursors) =>
+                previousCursors.filter(
+                    (cursor) => cursor.userId !== removedUser.userId
+                )
+            );
+        };
+
+        const handleRemoteCursorUpdate = (cursor) => {
+            setRemoteCursors((previousCursors) => {
+                const existingCursor = previousCursors.filter(
+                    (item) => item.userId !== cursor.userId
+                );
+
+                return [...existingCursor, cursor];
+            });
+        };
+
         socket.on("connect", handleConnect);
         socket.on("connect_error", handleConnectError);
         socket.on("disconnect", handleDisconnect);
         socket.on("document-update", handleDocumentUpdate);
+        socket.on("active-users", handleActiveUsers);
+        socket.on("user-joined", handleUserJoined);
+        socket.on("user-left", handleUserLeft);
+        socket.on("remote-cursor-update", handleRemoteCursorUpdate);
 
         connectSocket(token);
 
@@ -242,6 +312,10 @@ function App() {
             socket.off("connect_error", handleConnectError);
             socket.off("disconnect", handleDisconnect);
             socket.off("document-update", handleDocumentUpdate);
+            socket.off("active-users", handleActiveUsers);
+            socket.off("user-joined", handleUserJoined);
+            socket.off("user-left", handleUserLeft);
+            socket.off("remote-cursor-update", handleRemoteCursorUpdate);
 
             disconnectSocket();
         };
@@ -263,6 +337,18 @@ function App() {
         }
     };
 
+    useEffect(() => {
+        const view = editorViewRef.current;
+
+        if (!view) {
+            return;
+        }
+
+        view.dispatch({
+            effects: setRemoteCursorsEffect.of(remoteCursors),
+        });
+    }, [remoteCursors]);
+
     if (!token || !user) {
         return <Auth onAuthenticated={handleAuthenticated} />;
     }
@@ -275,6 +361,29 @@ function App() {
                     <p>Real-Time Collaborative Markdown Editor</p>
                     <p>Welcome, {user.name}!</p>
                     <p>Socket Status: {socketStatus}</p>
+                </div>
+
+                <div className="presence-container">
+                    <h3>Active Collaborators ({activeUsers.length})</h3>
+
+                    <div className="presence-list">
+                        {activeUsers.map((collaborator) => (
+                            <div
+                                className="presence-user"
+                                key={collaborator.userId}
+                            >
+                                <span className="presence-avatar">
+                                    {collaborator.name.charAt(0).toUpperCase()}
+                                </span>
+
+                                <span>{collaborator.name}</span>
+
+                                <span className="presence-role">
+                                    {collaborator.role}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
                 </div>
 
                 <button type="button" onClick={handleLogout}>
@@ -290,7 +399,7 @@ function App() {
                         <MarkdownEditor
                             key={`${documentVersion}-${clientID}`}
                             value={content}
-                            extensions={[collaborationExtension]}
+                            extensions={editorExtensions}
                             onUpdate={handleEditorUpdate}
                             onCreateEditor={handleEditorCreate}
                         />
