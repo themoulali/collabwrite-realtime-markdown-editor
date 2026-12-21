@@ -12,6 +12,10 @@ import MarkdownEditor from "./components/MarkdownEditor";
 import MarkdownPreview from "./components/MarkdownPreview";
 import VersionHistory from "./components/VersionHistory";
 import {
+    exportAsHTML,
+    exportAsPDF,
+} from "./utils/exportDocument";
+import {
     remoteCursorField,
     setRemoteCursors as setRemoteCursorsEffect,
 } from "./extensions/remoteCursors";
@@ -34,6 +38,7 @@ function App() {
     const [documentVersion, setDocumentVersion] = useState(0);
     const [documentReady, setDocumentReady] = useState(false);
     const [documentRole, setDocumentRole] = useState(null);
+    const [exportStatus, setExportStatus] = useState("");
 
     const editorViewRef = useRef(null);
     const updateInFlightRef = useRef(false);
@@ -68,6 +73,29 @@ function App() {
     const handleAuthenticated = (authToken, authUser) => {
         setToken(authToken);
         setUser(authUser);
+    };
+
+    const handleExportHTML = () => {
+        try {
+            exportAsHTML("CollabWrite Document", content);
+            setExportStatus("HTML downloaded successfully.");
+        } catch (error) {
+            console.error("HTML export failed:", error);
+            setExportStatus("Failed to export HTML.");
+        }
+    };
+
+    const handleExportPDF = async () => {
+        try {
+            setExportStatus("Generating PDF...");
+
+            await exportAsPDF("CollabWrite Document", content);
+
+            setExportStatus("PDF downloaded successfully.");
+        } catch (error) {
+            console.error("PDF export failed:", error);
+            setExportStatus("Failed to export PDF.");
+        }
     };
 
     const handleLogout = () => {
@@ -389,10 +417,40 @@ function App() {
                     </div>
                 </div>
 
-                <button type="button" onClick={handleLogout}>
-                    Logout
-                </button>
+                <div className="header-actions">
+                    <button
+                        type="button"
+                        className="export-button"
+                        onClick={handleExportHTML}
+                        disabled={!documentReady}
+                    >
+                        Export HTML
+                    </button>
+
+                    <button
+                        type="button"
+                        className="export-button"
+                        onClick={handleExportPDF}
+                        disabled={!documentReady}
+                    >
+                        Export PDF
+                    </button>
+
+                    <button
+                        type="button"
+                        className="logout-button"
+                        onClick={handleLogout}
+                    >
+                        Logout
+                    </button>
+                </div>
             </header>
+
+            {exportStatus && (
+                <p className="export-status">
+                    {exportStatus}
+                </p>
+            )}
 
             <main className="workspace">
                 <section className="editor-panel">

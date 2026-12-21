@@ -267,3 +267,85 @@
         flex-direction: column;
     }
 }
+
+/* Export Actions */
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.export-button {
+    padding: 10px 16px;
+    border: none;
+    border-radius: 6px;
+    background: #2563eb;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.export-button:hover {
+    background: #1d4ed8;
+}
+
+.export-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.logout-button {
+    padding: 10px 16px;
+    border: none;
+    border-radius: 6px;
+    background: #dc2626;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.logout-button:hover {
+    background: #b91c1c;
+}
+
+.export-status {
+    margin: 12px 24px;
+    color: #15803d;
+    font-size: 14px;
+    font-weight: 600;
+}
+/* Responsive Header and Export Actions */
+@media (max-width: 768px) {
+    .header-actions {
+        justify-content: center;
+        width: 100%;
+        gap: 8px;
+    }
+
+    .export-button,
+    .logout-button {
+        flex: 1;
+        min-width: 110px;
+        padding: 10px 12px;
+        font-size: 13px;
+    }
+}
+
+@media (max-width: 480px) {
+    .header-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .export-button,
+    .logout-button {
+        width: 100%;
+    }
+
+    .export-status {
+        text-align: center;
+        font-size: 13px;
+    }
+}
