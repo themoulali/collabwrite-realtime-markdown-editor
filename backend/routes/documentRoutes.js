@@ -17,6 +17,11 @@ import {
     removeCollaborator
 } from "../controllers/sharingController.js";
 
+import {
+    createSnapshot,
+    getVersionHistory,
+} from "../controllers/versionController.js";
+
 const router = express.Router();
 
 // All document routes require JWT authentication.
@@ -33,5 +38,9 @@ router.delete("/:id", deleteDocument);
 router.post("/:id/share", shareDocument);
 router.patch("/:id/share/:userId", updateCollaboratorRole);
 router.delete("/:id/share/:userId", removeCollaborator);
+
+// Document version history routes.
+router.post("/:id/snapshots", createSnapshot);
+router.get("/:id/versions", getVersionHistory);
 
 export default router;

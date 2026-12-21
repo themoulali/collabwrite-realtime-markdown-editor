@@ -1,6 +1,4 @@
-
 /* Authentication Screen */
-
 .auth-container {
     min-height: 100vh;
     display: flex;
@@ -162,4 +160,110 @@
     font-weight: 600;
     white-space: nowrap;
     pointer-events: none;
+}
+
+
+/* Version History */
+.version-history {
+    margin: 24px;
+    padding: 24px;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+}
+
+.version-history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.version-history-header h2 {
+    margin: 0;
+    color: #0f172a;
+}
+
+.version-history-header p {
+    margin: 6px 0 0;
+    color: #64748b;
+    font-size: 14px;
+}
+
+.snapshot-button,
+.restore-button,
+.refresh-versions-button {
+    padding: 9px 14px;
+    border: 0;
+    border-radius: 6px;
+    background: #2563eb;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.snapshot-button:disabled,
+.restore-button:disabled,
+.refresh-versions-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.version-list {
+    display: grid;
+    gap: 12px;
+}
+
+.version-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 16px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+.version-details h3 {
+    margin: 0 0 6px;
+    color: #1e293b;
+}
+
+.version-details p {
+    margin: 4px 0;
+    color: #64748b;
+    font-size: 13px;
+}
+
+.version-success {
+    color: #15803d;
+}
+
+.version-error {
+    color: #dc2626;
+}
+
+.version-empty {
+    color: #64748b;
+    padding: 12px 0;
+}
+
+.refresh-versions-button {
+    margin-top: 16px;
+    background: #475569;
+}
+
+@media (max-width: 640px) {
+    .version-history {
+        margin: 12px;
+        padding: 16px;
+    }
+
+    .version-history-header,
+    .version-item {
+        align-items: flex-start;
+        flex-direction: column;
+    }
 }

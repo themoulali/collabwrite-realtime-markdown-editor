@@ -3,6 +3,7 @@ import { ChangeSet, Text } from "@codemirror/state";
 import { rebaseUpdates } from "@codemirror/collab";
 import Document from "../models/Document.js";
 import DocumentUpdate from "../models/DocumentUpdate.js";
+import DocumentSnapshot from "../models/DocumentSnapshot.js";
 
 function deserializeUpdates(updates = []) {
     return updates.map((update) => ({
@@ -397,6 +398,147 @@ function registerSocketHandlers(io) {
                 callback?.({
                     success: false,
                     message: error.message || "Unable to process document updates",
+                });
+            }
+        });
+
+        // Restore a previous document snapshot safely.
+        socket.on("restore-document-version", async (data = {}, callback) => {
+            try {
+                const { documentId, version } = data;
+
+                if (
+                    typeof documentId !== "string" ||
+                    !mongoose.Types.ObjectId.isValid(documentId) ||
+                    !Number.isInteger(version) ||
+                    version < 0
+                ) {
+                    return callback?.({
+                        success: false,
+                        message: "Invalid document ID or version",
+                    });
+                }
+
+                const room = `document:${documentId}`;
+
+                if (!socket.rooms.has(room)) {
+                    return callback?.({
+                        success: false,
+                        message: "Join the document before restoring a version",
+                    });
+                }
+
+                const result = await runDocumentSyncQueue(
+                    documentId,
+                    async () => {
+                        const document = await Document.findById(documentId);
+
+                        if (!document) {
+                            throw new Error("Document not found");
+                        }
+
+                        const isOwner = document.owner.equals(socket.user._id);
+
+                        const collaborator = document.collaborators.find(
+                            (item) => item.user.equals(socket.user._id)
+                        );
+
+                        if (!isOwner && collaborator?.role !== "editor") {
+                            throw new Error(
+                                "You do not have permission to restore versions"
+                            );
+                        }
+
+                        const snapshot = await DocumentSnapshot.findOne({
+                            document: document._id,
+                            version,
+                        });
+
+                        if (!snapshot) {
+                            throw new Error("Requested snapshot not found");
+                        }
+
+                        const currentText = Text.of(
+                            (document.content ?? "").split("\n")
+                        );
+
+                        const replacement = ChangeSet.of(
+                            [{
+                                from: 0,
+                                to: currentText.length,
+                                insert: snapshot.content,
+                            }],
+                            currentText.length
+                        );
+
+                        const nextVersion = document.version + 1;
+
+                        const session = await mongoose.startSession();
+
+                        try {
+                            await session.withTransaction(async () => {
+                                const latestDocument = await Document.findById(
+                                    documentId
+                                ).session(session);
+
+                                if (
+                                    !latestDocument ||
+                                    latestDocument.version !== document.version
+                                ) {
+                                    throw new Error(
+                                        "Document changed. Please retry restoration."
+                                    );
+                                }
+
+                                await DocumentUpdate.create(
+                                    [{
+                                        document: latestDocument._id,
+                                        version: nextVersion,
+                                        clientID: `restore-${socket.user._id}`,
+                                        changes: replacement.toJSON(),
+                                    }],
+                                    { session }
+                                );
+
+                                latestDocument.content =
+                                    snapshot.content;
+
+                                latestDocument.version = nextVersion;
+
+                                await latestDocument.save({ session });
+                            });
+                        } finally {
+                            await session.endSession();
+                        }
+
+                        return {
+                            documentId,
+                            version: nextVersion,
+                            updates: [{
+                                changes: replacement.toJSON(),
+                                clientID: `restore-${socket.user._id}`,
+                            }],
+                        };
+                    }
+                );
+
+                io.to(room).emit("document-update", result);
+
+                callback?.({
+                    success: true,
+                    message: "Document version restored successfully",
+                    version: result.version,
+                });
+            } catch (error) {
+                console.error(
+                    "Restore document version error:",
+                    error.message
+                );
+
+                callback?.({
+                    success: false,
+                    message:
+                        error.message || "Unable to restore document version",
                 });
             }
         });

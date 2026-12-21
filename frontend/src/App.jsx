@@ -10,6 +10,7 @@ import { ChangeSet, Compartment } from "@codemirror/state";
 import Auth from "./components/Auth";
 import MarkdownEditor from "./components/MarkdownEditor";
 import MarkdownPreview from "./components/MarkdownPreview";
+import VersionHistory from "./components/VersionHistory";
 import {
     remoteCursorField,
     setRemoteCursors as setRemoteCursorsEffect,
@@ -32,6 +33,7 @@ function App() {
     const [content, setContent] = useState("");
     const [documentVersion, setDocumentVersion] = useState(0);
     const [documentReady, setDocumentReady] = useState(false);
+    const [documentRole, setDocumentRole] = useState(null);
 
     const editorViewRef = useRef(null);
     const updateInFlightRef = useRef(false);
@@ -206,6 +208,7 @@ function App() {
                 // No placeholder-to-server replacement transaction is used.
                 setContent(response.content ?? "");
                 setDocumentVersion(response.version ?? 0);
+                setDocumentRole(response.role);
                 setDocumentReady(true);
 
                 console.log("Document synchronized:", {
@@ -413,6 +416,14 @@ function App() {
                     <MarkdownPreview content={content} />
                 </section>
             </main>
+            {documentReady && (
+                <VersionHistory
+                    documentId={DOCUMENT_ID}
+                    token={token}
+                    role={documentRole}
+                    socket={socket}
+                />
+            )}
         </div>
     );
 }
