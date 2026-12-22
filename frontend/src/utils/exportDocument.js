@@ -1,6 +1,5 @@
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import html2pdf from "html2pdf.js";
 
 marked.setOptions({
     gfm: true,
@@ -106,6 +105,8 @@ export const exportAsHTML = (title, markdownContent) => {
 
 // Download document as PDF.
 export const exportAsPDF = async (title, markdownContent) => {
+    const { default: html2pdf } = await import("html2pdf.js");
+
     const safeHTML = createSafeHTML(markdownContent);
 
     const container = document.createElement("div");

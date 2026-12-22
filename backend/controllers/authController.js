@@ -1,4 +1,3 @@
-
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
@@ -18,10 +17,38 @@ export const registerUser = async (req, res) => {
     try {
         const { name, email, password } = req.body;
 
-        if (!name || !email || !password) {
+        if (
+            typeof name !== "string" ||
+            typeof email !== "string" ||
+            typeof password !== "string" ||
+            !name.trim() ||
+            !email.trim() ||
+            !password
+        ) {
             return res.status(400).json({
                 success: false,
-                message: "Name, email and password are required"
+                message: "Valid name, email and password are required"
+            });
+        }
+
+        if (name.trim().length > 100) {
+            return res.status(400).json({
+                success: false,
+                message: "Name cannot exceed 100 characters"
+            });
+        }
+
+        if (email.trim().length > 254) {
+            return res.status(400).json({
+                success: false,
+                message: "Email cannot exceed 254 characters"
+            });
+        }
+
+        if (password.length < 8 || password.length > 128) {
+            return res.status(400).json({
+                success: false,
+                message: "Password must contain between 8 and 128 characters"
             });
         }
 
@@ -95,10 +122,22 @@ export const loginUser = async (req, res) => {
     try {
         const { email, password } = req.body;
 
-        if (!email || !password) {
+        if (
+            typeof email !== "string" ||
+            typeof password !== "string" ||
+            !email.trim() ||
+            !password
+        ) {
             return res.status(400).json({
                 success: false,
-                message: "Email and password are required"
+                message: "Valid email and password are required"
+            });
+        }
+
+        if (email.trim().length > 254 || password.length > 128) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid email or password"
             });
         }
 

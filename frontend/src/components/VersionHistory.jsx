@@ -5,7 +5,7 @@ const API_URL =
 
 function VersionHistory({ documentId, token, role, socket }) {
     const [versions, setVersions] = useState([]);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
     const [creating, setCreating] = useState(false);
     const [restoringVersion, setRestoringVersion] = useState(null);
     const [message, setMessage] = useState("");
@@ -46,8 +46,50 @@ function VersionHistory({ documentId, token, role, socket }) {
     }, [documentId, token]);
 
     useEffect(() => {
-        fetchVersions();
-    }, [fetchVersions]);
+        let cancelled = false;
+
+        const loadVersions = async () => {
+            try {
+                const response = await fetch(
+                    `${API_URL}/api/documents/${documentId}/versions`,
+                    {
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                        },
+                    }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    throw new Error(
+                        data.message || "Unable to retrieve version history"
+                    );
+                }
+
+                if (!cancelled) {
+                    setVersions(data.versions || []);
+                    setError("");
+                }
+            } catch (err) {
+                if (!cancelled) {
+                    setError(err.message);
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        if (token && documentId) {
+            loadVersions();
+        }
+
+        return () => {
+            cancelled = true;
+        };
+    }, [documentId, token]);
 
     const createSnapshot = async () => {
         setCreating(true);

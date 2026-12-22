@@ -1,5 +1,12 @@
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+    lazy,
+    Suspense,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import {
     collab,
     sendableUpdates,
@@ -7,10 +14,10 @@ import {
     receiveUpdates,
 } from "@codemirror/collab";
 import { ChangeSet, Compartment } from "@codemirror/state";
-import Auth from "./components/Auth";
-import MarkdownEditor from "./components/MarkdownEditor";
-import MarkdownPreview from "./components/MarkdownPreview";
-import VersionHistory from "./components/VersionHistory";
+const Auth = lazy(() => import("./components/Auth"));
+const MarkdownEditor = lazy(() => import("./components/MarkdownEditor"));
+const MarkdownPreview = lazy(() => import("./components/MarkdownPreview"));
+const VersionHistory = lazy(() => import("./components/VersionHistory"));
 import {
     exportAsHTML,
     exportAsPDF,
@@ -381,7 +388,11 @@ function App() {
     }, [remoteCursors]);
 
     if (!token || !user) {
-        return <Auth onAuthenticated={handleAuthenticated} />;
+        return (
+            <Suspense fallback={<p>Loading authentication...</p>}>
+                <Auth onAuthenticated={handleAuthenticated} />
+            </Suspense>
+        );
     }
 
     return (
@@ -457,13 +468,15 @@ function App() {
                     <h2>Markdown Editor</h2>
 
                     {documentReady ? (
-                        <MarkdownEditor
-                            key={`${documentVersion}-${clientID}`}
-                            value={content}
-                            extensions={editorExtensions}
-                            onUpdate={handleEditorUpdate}
-                            onCreateEditor={handleEditorCreate}
-                        />
+                        <Suspense fallback={<p>Loading Markdown editor...</p>}>
+                            <MarkdownEditor
+                                key={`${documentVersion}-${clientID}`}
+                                value={content}
+                                extensions={editorExtensions}
+                                onUpdate={handleEditorUpdate}
+                                onCreateEditor={handleEditorCreate}
+                            />
+                        </Suspense>
                     ) : (
                         <p>Loading document from server...</p>
                     )}
@@ -471,16 +484,20 @@ function App() {
 
                 <section className="preview-panel">
                     <h2>Live Preview</h2>
-                    <MarkdownPreview content={content} />
+                    <Suspense fallback={<p>Loading preview...</p>}>
+                        <MarkdownPreview content={content} />
+                    </Suspense>
                 </section>
             </main>
             {documentReady && (
-                <VersionHistory
-                    documentId={DOCUMENT_ID}
-                    token={token}
-                    role={documentRole}
-                    socket={socket}
-                />
+                <Suspense fallback={<p>Loading version history...</p>}>
+                    <VersionHistory
+                        documentId={DOCUMENT_ID}
+                        token={token}
+                        role={documentRole}
+                        socket={socket}
+                    />
+                </Suspense>
             )}
         </div>
     );
